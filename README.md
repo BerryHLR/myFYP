@@ -28,7 +28,7 @@ debris_processed_19.npz
 debris_processed_33.npz
 ```
 
-The expected model filenames are:
+The expected model filenames are(already exist):
 
 ```text
 convlstm_19feature_model.h5

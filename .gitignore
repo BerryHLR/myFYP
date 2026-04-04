@@ -1,0 +1,24 @@
+# Local datasets and generated training artifacts
+artifacts/datasets/
+
+# Frontend dependencies and build output
+debris-flow-vision-main/node_modules/
+debris-flow-vision-main/dist/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

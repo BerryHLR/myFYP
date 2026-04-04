@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-04-04T05:52:26.539726Z",
+  "runs": [
+    {
+      "id": "convlstm-19",
+      "label": "19 Features",
+      "featureSet": "feature-19",
+      "model": "convlstm",
+      "resultsPath": "/model-results/convlstm-19/results.json"
+    },
+    {
+      "id": "convlstm-33",
+      "label": "33 Features",
+      "featureSet": "feature-33",
+      "model": "convlstm",
+      "resultsPath": "/model-results/convlstm-33/results.json"
+    }
+  ]
+}

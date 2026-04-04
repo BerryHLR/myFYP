@@ -1,0 +1,53 @@
+{
+  "runId": "convlstm-19",
+  "label": "ConvLSTM 19-feature export",
+  "featureSet": "feature-19",
+  "model": "convlstm",
+  "generatedAt": null,
+  "modelFile": "artifacts/models/convlstm_19feature_model.h5",
+  "sourceDataset": "artifacts/datasets/debris_processed_19.npz",
+  "grid": {
+    "height": 320,
+    "width": 320
+  },
+  "temporalWindowHours": 3,
+  "preferredChannel": "2t",
+  "channels": [
+    { "id": "v_50", "label": "v_50" },
+    { "id": "v_100", "label": "v_100" },
+    { "id": "v_700", "label": "v_700" },
+    { "id": "q_50", "label": "q_50" },
+    { "id": "q_150", "label": "q_150" },
+    { "id": "q_100", "label": "q_100" },
+    { "id": "q_600", "label": "q_600" },
+    { "id": "2t", "label": "2t" },
+    { "id": "q_700", "label": "q_700" },
+    { "id": "q_500", "label": "q_500" },
+    { "id": "q_300", "label": "q_300" },
+    { "id": "v_600", "label": "v_600" },
+    { "id": "10u", "label": "10u" },
+    { "id": "v_500", "label": "v_500" },
+    { "id": "q_250", "label": "q_250" },
+    { "id": "q_400", "label": "q_400" },
+    { "id": "q_850", "label": "q_850" },
+    { "id": "v_400", "label": "v_400" },
+    { "id": "t_200", "label": "t_200" }
+  ],
+  "sampleViews": [
+    { "id": "input_tminus2", "label": "T-2 Hours (Input Data)", "filename": "input_t-2.png" },
+    { "id": "input_tminus1", "label": "T-1 Hour (Input Data)", "filename": "input_t-1.png" },
+    { "id": "prediction", "label": "T0 (Model Prediction)", "filename": "prediction.png" },
+    { "id": "ground_truth", "label": "T0 (Ground Truth / Actual)", "filename": "ground_truth.png" }
+  ],
+  "errorFilename": "absolute_error.png",
+  "summary": {
+    "selectionRule": "Top 5 test samples with the lowest overall MAE after ConvLSTM inference.",
+    "totalTestSamples": 0,
+    "exportedSamples": 0,
+    "notes": [
+      "Run scripts/export_convlstm_results.py to replace this template with real results.",
+      "The exporter writes per-channel heatmaps, metrics, and sample rankings for the frontend."
+    ]
+  },
+  "samples": []
+}

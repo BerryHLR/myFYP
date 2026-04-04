@@ -1,0 +1,102 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 20% 98%;
+    --foreground: 215 25% 12%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 215 25% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 215 25% 12%;
+
+    --primary: 213 60% 42%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 210 18% 93%;
+    --secondary-foreground: 215 25% 20%;
+
+    --muted: 210 14% 95%;
+    --muted-foreground: 215 12% 50%;
+
+    --accent: 210 18% 90%;
+    --accent-foreground: 215 25% 15%;
+
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 214 20% 88%;
+    --input: 214 20% 88%;
+    --ring: 213 60% 42%;
+
+    --radius: 0.5rem;
+
+    /* Custom tokens */
+    --warning: 38 92% 50%;
+    --warning-foreground: 38 10% 15%;
+    --warning-muted: 38 80% 95%;
+    --warning-border: 38 70% 75%;
+
+    --success: 142 60% 40%;
+    --success-foreground: 0 0% 100%;
+
+    --surface-elevated: 0 0% 100%;
+    --surface-sunken: 210 20% 96%;
+
+    --sidebar-background: 215 25% 12%;
+    --sidebar-foreground: 210 15% 80%;
+    --sidebar-primary: 213 60% 55%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 215 20% 18%;
+    --sidebar-accent-foreground: 210 15% 90%;
+    --sidebar-border: 215 18% 22%;
+    --sidebar-ring: 213 60% 55%;
+    --sidebar-muted: 215 12% 50%;
+
+    --font-display: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-display);
+  }
+  code, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Heatmap canvas styles */
+.heatmap-viridis {
+  background: linear-gradient(
+    135deg,
+    hsl(267 56% 25%) 0%,
+    hsl(228 60% 35%) 15%,
+    hsl(198 80% 35%) 30%,
+    hsl(170 70% 40%) 50%,
+    hsl(80 70% 50%) 70%,
+    hsl(55 90% 55%) 85%,
+    hsl(45 95% 65%) 100%
+  );
+}
+
+.heatmap-divergent {
+  background: linear-gradient(
+    135deg,
+    hsl(213 70% 40%) 0%,
+    hsl(213 50% 60%) 20%,
+    hsl(210 10% 90%) 50%,
+    hsl(0 50% 60%) 80%,
+    hsl(0 70% 45%) 100%
+  );
+}

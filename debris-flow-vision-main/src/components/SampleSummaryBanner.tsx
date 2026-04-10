@@ -19,7 +19,7 @@ export default function SampleSummaryBanner({
     return (
       <div className="rounded-lg border border-border bg-card px-5 py-4">
         <p className="text-sm font-semibold text-foreground">
-          No exported ConvLSTM samples found yet
+          No exported model samples found yet
         </p>
         <p className="text-xs text-muted-foreground mt-1">
           Run the export script to generate the top-5 ranked samples and their
@@ -36,7 +36,7 @@ export default function SampleSummaryBanner({
           Selected Forecast Sample
         </p>
         <p className="text-xs text-muted-foreground mt-1">
-          {runLabel ?? "ConvLSTM run"} | Rank #{sample.rank} | Source test sample{" "}
+          {runLabel ?? "Model run"} | Rank #{sample.rank} | Source test sample{" "}
           {sample.sourceIndex}
         </p>
         <p className="text-xs text-muted-foreground mt-1">

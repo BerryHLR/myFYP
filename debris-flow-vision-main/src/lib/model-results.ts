@@ -6,6 +6,20 @@ export interface MetricSet {
   correlation?: number | null;
 }
 
+export interface HeatmapScale {
+  min: number;
+  max: number;
+  cmap: string;
+  label?: string;
+}
+
+export interface ChannelScaleSet {
+  input?: HeatmapScale;
+  output?: HeatmapScale;
+  predictionError?: HeatmapScale;
+  baselineError?: HeatmapScale;
+}
+
 export interface ChannelDescriptor {
   id: string;
   label: string;
@@ -23,9 +37,23 @@ export interface SampleResult {
   rank: number;
   sourceIndex: number;
   metrics: MetricSet;
+  baselineMetrics?: MetricSet;
   channelMetrics?: Record<string, MetricSet>;
+  channelBaselineMetrics?: Record<string, MetricSet>;
+  channelScales?: Record<string, ChannelScaleSet>;
   sampleDirectory: string;
   notes?: string[];
+}
+
+export interface DistributionSampleResult {
+  id: string;
+  label: string;
+  rank: number;
+  sourceIndex: number;
+  metrics: MetricSet;
+  baselineMetrics?: MetricSet;
+  channelMetrics?: Record<string, MetricSet>;
+  channelBaselineMetrics?: Record<string, MetricSet>;
 }
 
 export interface ResultBundle {
@@ -33,8 +61,10 @@ export interface ResultBundle {
   label: string;
   featureSet: string;
   model: string;
+  predictionMode?: string;
   generatedAt?: string | null;
   modelFile?: string;
+  statsFile?: string | null;
   sourceDataset?: string;
   grid: {
     height: number;
@@ -44,15 +74,19 @@ export interface ResultBundle {
   preferredChannel?: string;
   channels: ChannelDescriptor[];
   sampleViews: SampleViewDescriptor[];
+  baselineLabel?: string;
   errorFilename: string;
+  baselineErrorFilename?: string;
   summary?: {
     selectionRule?: string;
     totalTestSamples?: number;
     exportedSamples?: number;
     overallMetrics?: MetricSet;
+    baselineMetrics?: MetricSet;
     notes?: string[];
   };
   samples: SampleResult[];
+  distributionSamples?: DistributionSampleResult[];
 }
 
 export interface ResultManifestRun {
@@ -94,16 +128,19 @@ export function getHeatmapImagePath(
   sample: SampleResult,
   channelId: string,
   filename: string,
+  cacheKey?: string | null,
 ) {
-  return `${sample.sampleDirectory}/${channelId}/${filename}`;
+  const basePath = `${sample.sampleDirectory}/${channelId}/${filename}`;
+  return cacheKey ? `${basePath}?v=${encodeURIComponent(cacheKey)}` : basePath;
 }
 
 export function getErrorImagePath(
   sample: SampleResult,
   channelId: string,
   errorFilename: string,
+  cacheKey?: string | null,
 ) {
-  return getHeatmapImagePath(sample, channelId, errorFilename);
+  return getHeatmapImagePath(sample, channelId, errorFilename, cacheKey);
 }
 
 export function getChannelLabel(
@@ -124,10 +161,63 @@ export function getChannelMetrics(
   return sample.channelMetrics[channelId];
 }
 
+export function getChannelBaselineMetrics(
+  sample: SampleResult | undefined,
+  channelId: string | undefined,
+) {
+  if (!sample || !channelId || !sample.channelBaselineMetrics) {
+    return undefined;
+  }
+
+  return sample.channelBaselineMetrics[channelId];
+}
+
+export function getChannelScales(
+  sample: SampleResult | undefined,
+  channelId: string | undefined,
+) {
+  if (!sample || !channelId || !sample.channelScales) {
+    return undefined;
+  }
+
+  return sample.channelScales[channelId];
+}
+
 export function formatMetric(value: number | null | undefined, digits = 4) {
   if (typeof value !== "number" || Number.isNaN(value)) {
     return "-";
   }
 
   return value.toFixed(digits);
+}
+
+export function formatModelName(value: string | null | undefined) {
+  if (!value) {
+    return "Model";
+  }
+
+  return value
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+export function calculateImprovement(modelValue?: number | null, baselineValue?: number | null) {
+  if (
+    typeof modelValue !== "number" ||
+    Number.isNaN(modelValue) ||
+    typeof baselineValue !== "number" ||
+    Number.isNaN(baselineValue)
+  ) {
+    return undefined;
+  }
+
+  const absolute = baselineValue - modelValue;
+  const percent =
+    Math.abs(baselineValue) > 1e-12 ? (absolute / baselineValue) * 100 : undefined;
+
+  return {
+    absolute,
+    percent,
+    isBetter: absolute > 0,
+  };
 }

@@ -6,15 +6,23 @@
   SelectValue,
 } from "@/components/ui/select";
 import type { ChannelDescriptor, SampleResult } from "@/lib/model-results";
+import { NavLink } from "@/components/NavLink";
+import { BarChart3, LayoutDashboard } from "lucide-react";
 
 interface ControlSidebarProps {
   sample: string;
   setSample: (v: string) => void;
   featureSet: string;
   setFeatureSet: (v: string) => void;
+  runId: string;
+  setRunId: (v: string) => void;
   channel: string;
   setChannel: (v: string) => void;
   featureSetOptions: Array<{
+    id: string;
+    label: string;
+  }>;
+  modelOptions: Array<{
     id: string;
     label: string;
   }>;
@@ -31,9 +39,12 @@ export default function ControlSidebar({
   setSample,
   featureSet,
   setFeatureSet,
+  runId,
+  setRunId,
   channel,
   setChannel,
   featureSetOptions,
+  modelOptions,
   samples,
   channels,
   gridHeight = 320,
@@ -49,6 +60,11 @@ export default function ControlSidebar({
           <span className="text-xs font-mono text-sidebar-muted uppercase tracking-widest">
             Control Panel
           </span>
+        </div>
+
+        <div className="grid gap-2 mb-6">
+          <SidebarNavLink to="/" label="Overview" icon={<LayoutDashboard className="h-4 w-4" />} />
+          <SidebarNavLink to="/distribution" label="Distribution" icon={<BarChart3 className="h-4 w-4" />} />
         </div>
       </div>
 
@@ -83,9 +99,18 @@ export default function ControlSidebar({
       </ControlGroup>
 
       <ControlGroup label="Model Architecture">
-        <div className="rounded-md border border-sidebar-border bg-sidebar-accent px-3 py-2 text-sm text-sidebar-accent-foreground">
-          ConvLSTM
-        </div>
+        <Select value={runId} onValueChange={setRunId}>
+          <SelectTrigger className="bg-sidebar-accent border-sidebar-border text-sidebar-accent-foreground">
+            <SelectValue placeholder="No model run exported" />
+          </SelectTrigger>
+          <SelectContent>
+            {modelOptions.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </ControlGroup>
 
       <ControlGroup label="View Feature Channel">
@@ -122,6 +147,28 @@ function ControlGroup({ label, children }: { label: string; children: React.Reac
       </label>
       {children}
     </div>
+  );
+}
+
+function SidebarNavLink({
+  to,
+  label,
+  icon,
+}: {
+  to: string;
+  label: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <NavLink
+      to={to}
+      end={to === "/"}
+      className="flex items-center gap-2 rounded-md border border-sidebar-border bg-sidebar-accent px-3 py-2 text-sm text-sidebar-accent-foreground transition-colors"
+      activeClassName="border-sidebar-primary bg-sidebar-primary/15 text-white"
+    >
+      {icon}
+      <span>{label}</span>
+    </NavLink>
   );
 }
 

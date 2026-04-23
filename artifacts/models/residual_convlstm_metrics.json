@@ -1,0 +1,23 @@
+{
+  "run_key": "residual_convlstm",
+  "dataset": "Debris 33",
+  "model": "Residual ConvLSTM",
+  "val_metrics": {
+    "mae": 0.18058441579341888,
+    "rmse": 0.2719241771945778,
+    "r2": 0.9759330153465271,
+    "ssim": 0.9723090673937942,
+    "psnr": 31.460838144475762,
+    "lpips": 0.11333023889168298
+  },
+  "test_metrics": {
+    "mae": 0.17152215540409088,
+    "rmse": 0.2467732509549895,
+    "r2": 0.988337516784668,
+    "ssim": 0.974014269583153,
+    "psnr": 30.868258794148762,
+    "lpips": 0.10005748779748125
+  },
+  "model_path": "/kaggle/working/residual_convlstm.keras",
+  "stats_path": "/kaggle/working/residual_convlstm_stats.npz"
+}

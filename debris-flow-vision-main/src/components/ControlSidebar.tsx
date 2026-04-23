@@ -7,7 +7,7 @@
 } from "@/components/ui/select";
 import type { ChannelDescriptor, SampleResult } from "@/lib/model-results";
 import { NavLink } from "@/components/NavLink";
-import { BarChart3, LayoutDashboard } from "lucide-react";
+import { LayoutDashboard } from "lucide-react";
 
 interface ControlSidebarProps {
   sample: string;
@@ -63,8 +63,7 @@ export default function ControlSidebar({
         </div>
 
         <div className="grid gap-2 mb-6">
-          <SidebarNavLink to="/" label="Overview" icon={<LayoutDashboard className="h-4 w-4" />} />
-          <SidebarNavLink to="/distribution" label="Distribution" icon={<BarChart3 className="h-4 w-4" />} />
+          <SidebarNavLink to="/" label="Feature Visualization" icon={<LayoutDashboard className="h-4 w-4" />} />
         </div>
       </div>
 
@@ -83,7 +82,7 @@ export default function ControlSidebar({
         </Select>
       </ControlGroup>
 
-      <ControlGroup label="Feature Set">
+      <ControlGroup label="Weather Event">
         <Select value={featureSet} onValueChange={setFeatureSet}>
           <SelectTrigger className="bg-sidebar-accent border-sidebar-border text-sidebar-accent-foreground">
             <SelectValue />
@@ -98,7 +97,7 @@ export default function ControlSidebar({
         </Select>
       </ControlGroup>
 
-      <ControlGroup label="Model Architecture">
+      <ControlGroup label="Model">
         <Select value={runId} onValueChange={setRunId}>
           <SelectTrigger className="bg-sidebar-accent border-sidebar-border text-sidebar-accent-foreground">
             <SelectValue placeholder="No model run exported" />

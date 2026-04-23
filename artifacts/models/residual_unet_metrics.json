@@ -1,0 +1,23 @@
+{
+  "run_key": "residual_unet",
+  "dataset": "Debris 33",
+  "model": "Residual U-Net",
+  "val_metrics": {
+    "mae": 0.16938145458698273,
+    "rmse": 0.25939374132124415,
+    "r2": 0.9780999422073364,
+    "ssim": 0.9741222533312711,
+    "psnr": 31.858923998746004,
+    "lpips": 0.08416745511246172
+  },
+  "test_metrics": {
+    "mae": 0.1541949212551117,
+    "rmse": 0.23007377626878492,
+    "r2": 0.9898625016212463,
+    "ssim": 0.9737429691083503,
+    "psnr": 31.60177057439631,
+    "lpips": 0.09646454708970556
+  },
+  "model_path": "/kaggle/working/residual_unet.keras",
+  "stats_path": "/kaggle/working/residual_unet_stats.npz"
+}

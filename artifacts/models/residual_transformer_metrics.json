@@ -1,0 +1,23 @@
+{
+  "run_key": "residual_transformer",
+  "dataset": "Debris 33",
+  "model": "Residual Transformer",
+  "val_metrics": {
+    "mae": 0.16075241565704346,
+    "rmse": 0.2530220481704145,
+    "r2": 0.9791626334190369,
+    "ssim": 0.9733044559305365,
+    "psnr": 32.258581566088125,
+    "lpips": 0.10348536098258687
+  },
+  "test_metrics": {
+    "mae": 0.14690418541431427,
+    "rmse": 0.2247941791056978,
+    "r2": 0.9903224110603333,
+    "ssim": 0.9713356386531483,
+    "psnr": 32.13553295713483,
+    "lpips": 0.12838337706270242
+  },
+  "model_path": "/kaggle/working/residual_transformer.keras",
+  "stats_path": "/kaggle/working/residual_transformer_stats.npz"
+}

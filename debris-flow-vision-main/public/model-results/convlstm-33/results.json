@@ -1,6 +1,6 @@
 {
   "runId": "convlstm-33",
-  "label": "33 Features",
+  "label": "Simple ConvLSTM",
   "featureSet": "feature-33",
   "model": "convlstm",
   "generatedAt": "2026-04-07T11:39:01.439049Z",

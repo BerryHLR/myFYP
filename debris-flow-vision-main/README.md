@@ -1,4 +1,4 @@
-﻿# Debris Flow Vision Frontend
+# Debris Flow Vision Frontend
 
 ## Run the frontend
 
@@ -9,7 +9,7 @@ npm run dev
 
 ## Export integration flow
 
-The frontend no longer uses generated fake heatmaps. It now reads exported result bundles from:
+The frontend reads exported result bundles from:
 
 `public/model-results/manifest.json`
 
@@ -25,29 +25,21 @@ and per-sample heatmap images such as:
 
 Keep the trained models and processed datasets outside `public/`:
 
-`artifacts/models/convlstm_19feature_model.h5`
-
-`artifacts/models/convlstm_33feature_model.h5`
+`artifacts/datasets/debris_processed_33.npz`
 
 `artifacts/models/convlstm_33feature_delta_model.keras`
 
 `artifacts/models/convlstm_33feature_delta_stats.npz`
 
-`artifacts/datasets/debris_processed_19.npz`
+`artifacts/models/best_interesting_convlstm.keras`
 
-`artifacts/datasets/debris_processed_33.npz`
+`artifacts/models/best_interesting_convlstm_stats.npz`
 
-Then export the frontend bundle with the helper script from the repo root:
+## Export commands
 
-```bash
-python scripts/export_convlstm_results.py ^
-  --model-path artifacts/models/convlstm_19feature_model.h5 ^
-  --dataset-path artifacts/datasets/debris_processed_19.npz ^
-  --feature-set feature-19 ^
-  --run-id convlstm-19 ^
-  --label "19 Features" ^
-  --output-dir debris-flow-vision-main/public/model-results/convlstm-19
-```
+Run the helper script from the repo root.
+
+### Simple ConvLSTM
 
 ```bash
 python scripts/export_convlstm_results.py ^
@@ -56,43 +48,39 @@ python scripts/export_convlstm_results.py ^
   --dataset-path artifacts/datasets/debris_processed_33.npz ^
   --feature-set feature-33 ^
   --run-id convlstm-33 ^
-  --label "33 Features" ^
+  --label "Simple ConvLSTM" ^
   --output-dir debris-flow-vision-main/public/model-results/convlstm-33
 ```
 
+### Interesting ConvLSTM
+
 ```bash
 python scripts/export_convlstm_results.py ^
-  --model-path artifacts/models/best_transformer_delta_model.keras ^
-  --stats-path artifacts/models/best_delta_stats.npz ^
+  --model-path artifacts/models/best_interesting_convlstm.keras ^
+  --stats-path artifacts/models/best_interesting_convlstm_stats.npz ^
   --dataset-path artifacts/datasets/debris_processed_33.npz ^
   --feature-set feature-33 ^
-  --run-id transformer-33 ^
-  --label "33 Features Transformer" ^
-  --model-name transformer ^
-  --output-dir debris-flow-vision-main/public/model-results/transformer-33
+  --run-id interesting-convlstm-33 ^
+  --label "Interesting ConvLSTM" ^
+  --output-dir debris-flow-vision-main/public/model-results/interesting-convlstm-33
 ```
 
-Use the paired stats file when exporting any delta model so the script can normalize inputs and denormalize residual predictions correctly.
+Use the paired stats file for both exports.
+
+- The simple model uses delta-style stats with `mu`, `sigma`, and `delta_sigma`.
+- The interesting model uses normalized next-frame stats with `mu` and `sigma`.
+- The exporter now auto-detects the correct inference mode from the stats file.
 
 ## Model selector behavior
 
-The dashboard now supports multiple exported runs for the same feature set.
+The dashboard now focuses on 33-feature ConvLSTM runs only.
 
-Example:
+After you export both runs, the sidebar model selector will show:
 
-- `feature-33` + `ConvLSTM`
-- `feature-33` + `Transformer`
+- `Simple ConvLSTM`
+- `Interesting ConvLSTM`
 
-After you export a new run, the script updates `public/model-results/manifest.json` automatically and the model becomes selectable in the sidebar.
-
-## Transformer checkpoint note
-
-The current workspace copy of `artifacts/models/best_transformer_delta_model.keras` is incomplete at about `27 KB`, so it cannot be exported yet.
-
-Before running the transformer export:
-
-- Replace that file with the full `.keras` checkpoint that includes weights.
-- If the checkpoint was saved with a custom `Lambda` layer in another Python runtime, re-save it without `Lambda` or export it from the same Python version that created it.
+The export script updates `public/model-results/manifest.json` automatically when you add or refresh a run.
 
 ## Dataset format expected by the exporter
 
@@ -101,4 +89,4 @@ The exporter expects a processed `.npz` file with:
 - `X`: shape `(N, 2, H, W, C)`
 - `y`: shape `(N, 1, H, W, C)` or `(N, H, W, C)`
 
-This matches the notebook's reduced dataset flow after preprocessing and before prediction export.
+This matches the reduced forecasting dataset used by the current frontend result bundles.

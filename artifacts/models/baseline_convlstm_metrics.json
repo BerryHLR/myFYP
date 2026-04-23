@@ -1,0 +1,23 @@
+{
+  "run_key": "baseline_convlstm",
+  "dataset": "Debris 33",
+  "model": "Baseline ConvLSTM",
+  "val_metrics": {
+    "mae": 0.8880242109298706,
+    "rmse": 1.2070706061702996,
+    "r2": 0.5257672071456909,
+    "ssim": 0.8765976284489487,
+    "psnr": 18.16992242408521,
+    "lpips": 0.43150546580622523
+  },
+  "test_metrics": {
+    "mae": 1.2002540826797485,
+    "rmse": 1.616983741787039,
+    "r2": 0.4992658495903015,
+    "ssim": 0.858782025900754,
+    "psnr": 14.996951666745273,
+    "lpips": 0.44633997121844626
+  },
+  "model_path": "/kaggle/working/baseline_convlstm.keras",
+  "stats_path": "/kaggle/working/baseline_convlstm_stats.npz"
+}

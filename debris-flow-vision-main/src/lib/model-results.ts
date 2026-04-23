@@ -4,6 +4,9 @@ export interface MetricSet {
   rmse?: number | null;
   r2?: number | null;
   correlation?: number | null;
+  ssim?: number | null;
+  lpips?: number | null;
+  psnr?: number | null;
 }
 
 export interface HeatmapScale {
@@ -45,17 +48,6 @@ export interface SampleResult {
   notes?: string[];
 }
 
-export interface DistributionSampleResult {
-  id: string;
-  label: string;
-  rank: number;
-  sourceIndex: number;
-  metrics: MetricSet;
-  baselineMetrics?: MetricSet;
-  channelMetrics?: Record<string, MetricSet>;
-  channelBaselineMetrics?: Record<string, MetricSet>;
-}
-
 export interface ResultBundle {
   runId: string;
   label: string;
@@ -86,7 +78,6 @@ export interface ResultBundle {
     notes?: string[];
   };
   samples: SampleResult[];
-  distributionSamples?: DistributionSampleResult[];
 }
 
 export interface ResultManifestRun {
@@ -117,7 +108,25 @@ async function fetchJson<T>(path: string): Promise<T> {
 }
 
 export async function fetchManifest() {
-  return fetchJson<ResultManifest>("/model-results/manifest.json");
+  const candidatePaths = [
+    "/model-results/manifest.json",
+    "/models/manifest.json",
+  ];
+
+  let lastError: Error | null = null;
+
+  for (const path of candidatePaths) {
+    try {
+      return await fetchJson<ResultManifest>(path);
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+
+  throw (
+    lastError ??
+    new Error("Failed to load manifest from /model-results/manifest.json or /models/manifest.json.")
+  );
 }
 
 export async function fetchResultBundle(run: ResultManifestRun) {
@@ -161,17 +170,6 @@ export function getChannelMetrics(
   return sample.channelMetrics[channelId];
 }
 
-export function getChannelBaselineMetrics(
-  sample: SampleResult | undefined,
-  channelId: string | undefined,
-) {
-  if (!sample || !channelId || !sample.channelBaselineMetrics) {
-    return undefined;
-  }
-
-  return sample.channelBaselineMetrics[channelId];
-}
-
 export function getChannelScales(
   sample: SampleResult | undefined,
   channelId: string | undefined,
@@ -196,28 +194,25 @@ export function formatModelName(value: string | null | undefined) {
     return "Model";
   }
 
+  const normalizedValue = value.trim().toLowerCase();
+
+  if (normalizedValue === "convlstm") {
+    return "ConvLSTM";
+  }
+
+  if (normalizedValue === "transformer") {
+    return "Transformer";
+  }
+
+  if (normalizedValue === "unet" || normalizedValue === "u-net") {
+    return "U-Net";
+  }
+
+  if (normalizedValue === "swin-unet" || normalizedValue === "swin_unet") {
+    return "Swin-UNet";
+  }
+
   return value
     .replace(/[-_]+/g, " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-export function calculateImprovement(modelValue?: number | null, baselineValue?: number | null) {
-  if (
-    typeof modelValue !== "number" ||
-    Number.isNaN(modelValue) ||
-    typeof baselineValue !== "number" ||
-    Number.isNaN(baselineValue)
-  ) {
-    return undefined;
-  }
-
-  const absolute = baselineValue - modelValue;
-  const percent =
-    Math.abs(baselineValue) > 1e-12 ? (absolute / baselineValue) * 100 : undefined;
-
-  return {
-    absolute,
-    percent,
-    isBetter: absolute > 0,
-  };
 }

@@ -10,6 +10,8 @@ import argparse
 import json
 import math
 import re
+import tempfile
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List
@@ -117,8 +119,16 @@ def register_custom_layers():
 
     @tf.keras.utils.register_keras_serializable()
     class LastTimeStep(tf.keras.layers.Layer):
-        def call(self, x):
-            return x[:, -1, :]
+        def call(self, x, mask=None):
+            return x[:, -1, ...]
+
+        def compute_output_shape(self, input_shape):
+            if len(input_shape) < 3:
+                raise ValueError(f"LastTimeStep expects at least 3 dimensions, got {input_shape}")
+            return (input_shape[0], *input_shape[2:])
+
+        def get_config(self):
+            return super().get_config()
 
     return {
         "PositionalEmbedding": PositionalEmbedding,
@@ -132,7 +142,21 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Export model results to the frontend bundle format.")
     parser.add_argument("--model-path", required=True)
     parser.add_argument("--stats-path", default="")
-    parser.add_argument("--dataset-path", required=True)
+    parser.add_argument(
+        "--dataset-path",
+        default="",
+        help="Legacy path to .npz dataset containing X and y. Ignored when --test-x-path and --test-y-path are provided.",
+    )
+    parser.add_argument(
+        "--test-x-path",
+        default="",
+        help="Path to preprocessed test_x.npy (supports channel-first N,2,C,H,W or channel-last N,2,H,W,C).",
+    )
+    parser.add_argument(
+        "--test-y-path",
+        default="",
+        help="Path to preprocessed test_y.npy (supports channel-first N,C,H,W or channel-last N,H,W,C).",
+    )
     parser.add_argument("--feature-set", required=True, choices=sorted(FEATURE_SET_CHANNELS.keys()))
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--output-dir", required=True)
@@ -148,10 +172,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--channel-names", default="")
     parser.add_argument(
-        "--prediction-mode",
-        choices=["auto", "standard", "delta"],
+        "--lpips-mode",
+        choices=["auto", "off", "required"],
         default="auto",
-        help="Use 'delta' for residual models that predict T0 - T-1 and require saved normalization stats.",
+        help=(
+            "LPIPS calculation mode. "
+            "'auto' computes LPIPS only when torch+lpips are installed, "
+            "'off' disables LPIPS, and 'required' fails when LPIPS is unavailable."
+        ),
+    )
+    parser.add_argument(
+        "--prediction-mode",
+        choices=["auto", "standard", "delta", "normalized"],
+        default="auto",
+        help=(
+            "Use 'delta' for residual models that predict T0 - T-1 and require "
+            "mu/sigma/delta_sigma stats, or 'normalized' for models trained on normalized "
+            "next-frame targets that require mu/sigma stats."
+        ),
     )
     return parser.parse_args()
 
@@ -166,34 +204,19 @@ def main() -> None:
     import matplotlib.pyplot as plt
     import numpy as np
     from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-    from sklearn.model_selection import train_test_split
     model_path = Path(args.model_path).resolve()
-    dataset_path = Path(args.dataset_path).resolve()
     output_dir = Path(args.output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     stats_path = resolve_stats_path(model_path, args.stats_path)
     model_name = args.model_name.strip().lower() or "model"
 
     channel_names = parse_channel_names(args.channel_names, args.feature_set)
-
-    dataset = np.load(dataset_path)
-    if "X" not in dataset or "y" not in dataset:
-        raise KeyError("Dataset .npz must contain 'X' and 'y' arrays.")
-
-    x_all = dataset["X"]
-    y_all = squeeze_time_axis(dataset["y"])
-
-    _, x_test, _, y_test = train_test_split(
-        x_all,
-        y_all,
-        test_size=args.test_size,
-        random_state=args.random_state,
-    )
+    x_test, y_test, source_dataset = load_test_arrays(args)
 
     model = load_prediction_model(model_path)
 
     prediction_mode = determine_prediction_mode(args.prediction_mode, stats_path)
-    stats_info = load_prediction_stats(stats_path) if prediction_mode == "delta" else None
+    stats_info = load_prediction_stats(stats_path, prediction_mode) if prediction_mode in {"delta", "normalized"} else None
     predictions = run_predictions(
         model,
         x_test,
@@ -212,15 +235,23 @@ def main() -> None:
         channel_names = [f"channel_{index}" for index in range(n_channels)]
 
     baseline_predictions = x_test[:, -1]
+    macro_metric_context = initialize_macro_metric_context(args.lpips_mode)
+    summary_notes = [
+        f"Baseline comparison uses {BASELINE_LABEL}.",
+        "Micro metrics: MAE and RMSE.",
+        "Macro metrics: SSIM and LPIPS averaged over all sample-channel maps.",
+    ]
+    if macro_metric_context.get("lpipsNote"):
+        summary_notes.append(macro_metric_context["lpipsNote"])
 
-    overall_metrics = calculate_metrics(
+    overall_micro_metrics = calculate_micro_metrics(
         y_test.reshape(-1),
         predictions.reshape(-1),
         mean_absolute_error,
         mean_squared_error,
         r2_score,
     )
-    baseline_overall_metrics = calculate_metrics(
+    baseline_overall_micro_metrics = calculate_micro_metrics(
         y_test.reshape(-1),
         baseline_predictions.reshape(-1),
         mean_absolute_error,
@@ -252,22 +283,26 @@ def main() -> None:
     baseline_metrics_by_sample = {}
     channel_metrics_by_sample = {}
     channel_baseline_metrics_by_sample = {}
+    overall_macro_values = new_macro_value_buckets()
+    baseline_overall_macro_values = new_macro_value_buckets()
 
     for sample_index in range(n_samples):
-        sample_metrics = calculate_metrics(
+        sample_micro_metrics = calculate_micro_metrics(
             y_test[sample_index].reshape(-1),
             predictions[sample_index].reshape(-1),
             mean_absolute_error,
             mean_squared_error,
             r2_score,
         )
-        sample_baseline_metrics = calculate_metrics(
+        sample_baseline_micro_metrics = calculate_micro_metrics(
             y_test[sample_index].reshape(-1),
             baseline_predictions[sample_index].reshape(-1),
             mean_absolute_error,
             mean_squared_error,
             r2_score,
         )
+        sample_macro_values = new_macro_value_buckets()
+        sample_baseline_macro_values = new_macro_value_buckets()
 
         channel_metrics = {}
         channel_baseline_metrics = {}
@@ -278,20 +313,53 @@ def main() -> None:
             prediction = predictions[sample_index, :, :, channel_index]
             baseline_prediction = baseline_predictions[sample_index, :, :, channel_index]
 
-            channel_metrics[channel_id] = calculate_metrics(
+            channel_micro_metrics = calculate_micro_metrics(
                 truth.reshape(-1),
                 prediction.reshape(-1),
                 mean_absolute_error,
                 mean_squared_error,
                 r2_score,
             )
-            channel_baseline_metrics[channel_id] = calculate_metrics(
+            channel_macro_metrics = calculate_macro_metrics(
+                truth,
+                prediction,
+                macro_metric_context,
+            )
+            channel_metrics[channel_id] = merge_metric_sets(
+                channel_micro_metrics,
+                channel_macro_metrics,
+            )
+
+            channel_baseline_micro_metrics = calculate_micro_metrics(
                 truth.reshape(-1),
                 baseline_prediction.reshape(-1),
                 mean_absolute_error,
                 mean_squared_error,
                 r2_score,
             )
+            channel_baseline_macro_metrics = calculate_macro_metrics(
+                truth,
+                baseline_prediction,
+                macro_metric_context,
+            )
+            channel_baseline_metrics[channel_id] = merge_metric_sets(
+                channel_baseline_micro_metrics,
+                channel_baseline_macro_metrics,
+            )
+
+            collect_macro_metric(sample_macro_values, channel_macro_metrics)
+            collect_macro_metric(sample_baseline_macro_values, channel_baseline_macro_metrics)
+            collect_macro_metric(overall_macro_values, channel_macro_metrics)
+            collect_macro_metric(baseline_overall_macro_values, channel_baseline_macro_metrics)
+
+        sample_metrics = merge_metric_sets(
+            sample_micro_metrics,
+            aggregate_macro_metrics(sample_macro_values),
+        )
+        sample_baseline_metrics = merge_metric_sets(
+            sample_baseline_micro_metrics,
+            aggregate_macro_metrics(sample_baseline_macro_values),
+        )
 
         metrics_by_sample[sample_index] = sample_metrics
         baseline_metrics_by_sample[sample_index] = sample_baseline_metrics
@@ -309,6 +377,18 @@ def main() -> None:
                 "channelBaselineMetrics": channel_baseline_metrics,
             }
         )
+
+    overall_metrics = merge_metric_sets(
+        overall_micro_metrics,
+        aggregate_macro_metrics(overall_macro_values),
+    )
+    baseline_overall_metrics = merge_metric_sets(
+        baseline_overall_micro_metrics,
+        aggregate_macro_metrics(baseline_overall_macro_values),
+    )
+    latest_lpips_note = macro_metric_context.get("lpipsNote")
+    if latest_lpips_note and latest_lpips_note not in summary_notes:
+        summary_notes.append(latest_lpips_note)
 
     exported_samples = []
 
@@ -379,7 +459,7 @@ def main() -> None:
         "modelFile": str(model_path),
         "statsFile": str(stats_path) if stats_path else None,
         "predictionMode": prediction_mode,
-        "sourceDataset": str(dataset_path),
+        "sourceDataset": source_dataset,
         "grid": {
             "height": int(predictions.shape[1]),
             "width": int(predictions.shape[2]),
@@ -392,12 +472,15 @@ def main() -> None:
         "errorFilename": "absolute_error.png",
         "baselineErrorFilename": "baseline_error.png",
         "summary": {
-            "selectionRule": f"Top {min(args.top_k, n_samples)} test samples with the lowest overall MAE after {format_model_name(model_name)} inference.",
+            "selectionRule": (
+                f"Top {min(args.top_k, n_samples)} test samples with the lowest overall MAE "
+                f"after {format_model_name(model_name)} inference."
+            ),
             "totalTestSamples": int(n_samples),
             "exportedSamples": int(len(exported_samples)),
             "overallMetrics": overall_metrics,
             "baselineMetrics": baseline_overall_metrics,
-            "notes": [f"Baseline comparison uses {BASELINE_LABEL}."],
+            "notes": summary_notes,
         },
         "samples": exported_samples,
         "distributionSamples": distribution_samples,
@@ -419,6 +502,109 @@ def parse_channel_names(raw_names: str, feature_set: str) -> List[str]:
     if raw_names.strip():
         return [name.strip() for name in raw_names.split(",") if name.strip()]
     return FEATURE_SET_CHANNELS[feature_set]
+
+
+def load_test_arrays(args):
+    import numpy as np
+
+    has_split_paths = bool(args.test_x_path.strip()) or bool(args.test_y_path.strip())
+    if has_split_paths:
+        if not (args.test_x_path.strip() and args.test_y_path.strip()):
+            raise ValueError("Both --test-x-path and --test-y-path must be provided together.")
+        x_test, y_test = load_test_arrays_from_split_files(
+            Path(args.test_x_path).resolve(),
+            Path(args.test_y_path).resolve(),
+        )
+        source_dataset = f"test_x={Path(args.test_x_path).resolve()} | test_y={Path(args.test_y_path).resolve()}"
+        return x_test.astype(np.float32), y_test.astype(np.float32), source_dataset
+
+    if not args.dataset_path.strip():
+        raise ValueError("Provide either --dataset-path or both --test-x-path and --test-y-path.")
+
+    from sklearn.model_selection import train_test_split
+
+    dataset_path = Path(args.dataset_path).resolve()
+    dataset = np.load(dataset_path)
+    if "X" not in dataset or "y" not in dataset:
+        raise KeyError("Dataset .npz must contain 'X' and 'y' arrays.")
+
+    x_all = dataset["X"]
+    y_all = squeeze_time_axis(dataset["y"])
+
+    _, x_test, _, y_test = train_test_split(
+        x_all,
+        y_all,
+        test_size=args.test_size,
+        random_state=args.random_state,
+    )
+    return x_test.astype(np.float32), y_test.astype(np.float32), str(dataset_path)
+
+
+def load_test_arrays_from_split_files(test_x_path: Path, test_y_path: Path):
+    import numpy as np
+
+    if not test_x_path.exists():
+        raise FileNotFoundError(f"test_x file not found: {test_x_path}")
+    if not test_y_path.exists():
+        raise FileNotFoundError(f"test_y file not found: {test_y_path}")
+
+    x_raw = np.load(test_x_path, mmap_mode="r")
+    y_raw = np.load(test_y_path, mmap_mode="r")
+
+    x_test = ensure_x_channel_last(np.asarray(x_raw))
+    y_test = ensure_y_channel_last(np.asarray(y_raw))
+
+    if x_test.shape[0] != y_test.shape[0]:
+        raise ValueError(
+            f"test_x and test_y sample counts differ: {x_test.shape[0]} vs {y_test.shape[0]}"
+        )
+    if x_test.shape[2:] != y_test.shape[1:]:
+        raise ValueError(
+            f"Spatial/channel mismatch between x and y: x {x_test.shape}, y {y_test.shape}"
+        )
+
+    return x_test, y_test
+
+
+def ensure_x_channel_last(x_array):
+    import numpy as np
+
+    if x_array.ndim != 5:
+        raise ValueError(f"test_x must be 5D. Got shape {x_array.shape}")
+
+    # N, T, C, H, W -> N, T, H, W, C
+    if x_array.shape[2] in {19, 33, 69} and x_array.shape[3] == 320 and x_array.shape[4] == 320:
+        return np.transpose(x_array, (0, 1, 3, 4, 2))
+
+    # N, T, H, W, C
+    if x_array.shape[2] == 320 and x_array.shape[3] == 320:
+        return x_array
+
+    raise ValueError(
+        "Unsupported test_x shape. Expected N,T,C,H,W or N,T,H,W,C with H=W=320. "
+        f"Got {x_array.shape}"
+    )
+
+
+def ensure_y_channel_last(y_array):
+    import numpy as np
+
+    # N, 1, C, H, W -> N, H, W, C
+    if y_array.ndim == 5 and y_array.shape[1] == 1 and y_array.shape[2] in {19, 33, 69}:
+        return np.transpose(y_array[:, 0], (0, 2, 3, 1))
+
+    # N, C, H, W -> N, H, W, C
+    if y_array.ndim == 4 and y_array.shape[1] in {19, 33, 69} and y_array.shape[2] == 320 and y_array.shape[3] == 320:
+        return np.transpose(y_array, (0, 2, 3, 1))
+
+    # N, H, W, C
+    if y_array.ndim == 4 and y_array.shape[1] == 320 and y_array.shape[2] == 320:
+        return y_array
+
+    raise ValueError(
+        "Unsupported test_y shape. Expected N,C,H,W or N,H,W,C (or N,1,C,H,W). "
+        f"Got {y_array.shape}"
+    )
 
 
 def resolve_stats_path(model_path: Path, raw_stats_path: str) -> Path | None:
@@ -456,41 +642,128 @@ def load_prediction_model(model_path: Path):
             ) from error
 
         if "bad marshal data" in message or "unknown opcode" in message:
-            raise RuntimeError(
-                "Failed to load the saved model because it contains a serialized Lambda layer from a different "
-                "Python version. Re-save the model without Lambda layers, or export results from the same "
-                "Python runtime that created the checkpoint."
-            ) from error
+            try:
+                return load_model_with_lambda_replacement(model_path, custom_objects)
+            except Exception as fallback_error:
+                raise RuntimeError(
+                    "Failed to load the saved model because it contains a serialized Lambda layer from a different "
+                    "Python version. The exporter also tried replacing known last-timestep Lambda layers with a "
+                    "safe custom layer, but that fallback still failed. Re-save the model without Lambda layers, "
+                    "or export results from the same Python runtime that created the checkpoint. "
+                    f"Fallback error: {fallback_error}"
+                ) from error
+
+        if "Lambda" in message:
+            try:
+                return load_model_with_lambda_replacement(model_path, custom_objects)
+            except Exception:
+                pass
 
         raise RuntimeError(
-            f"Failed to load {model_path.name}. If this is a custom transformer model, make sure the `.keras` file "
+            f"Failed to load {model_path.name}. If this is a custom Keras model, make sure the `.keras` file "
             "was saved completely and does not rely on unsupported custom Lambda serialization."
         ) from error
+
+
+def load_model_with_lambda_replacement(model_path: Path, custom_objects):
+    from tensorflow.keras.models import model_from_json
+
+    with zipfile.ZipFile(model_path) as archive:
+        config = json.loads(archive.read("config.json"))
+        replaced_count = replace_last_timestep_lambdas(config)
+
+        if replaced_count == 0:
+            raise RuntimeError(
+                f"No supported Lambda layers were found in {model_path.name} for automatic replacement."
+            )
+
+        config["compile_config"] = None
+        model = model_from_json(json.dumps(config), custom_objects=custom_objects)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            weights_path = Path(temp_dir) / "model.weights.h5"
+            with archive.open("model.weights.h5") as source, open(weights_path, "wb") as destination:
+                destination.write(source.read())
+            model.load_weights(weights_path)
+
+    return model
+
+
+def replace_last_timestep_lambdas(config: dict) -> int:
+    layers = config.get("config", {}).get("layers", [])
+    replaced_count = 0
+
+    for layer in layers:
+        if not is_last_timestep_lambda_layer(layer):
+            continue
+
+        original_config = layer.get("config", {})
+        layer["module"] = None
+        layer["class_name"] = "LastTimeStep"
+        layer["registered_name"] = "Custom>LastTimeStep"
+        layer["config"] = {
+            "name": original_config.get("name", "last_time_step"),
+            "trainable": original_config.get("trainable", True),
+            "dtype": original_config.get("dtype", "float32"),
+        }
+        replaced_count += 1
+
+    return replaced_count
+
+
+def is_last_timestep_lambda_layer(layer: dict) -> bool:
+    if layer.get("class_name") != "Lambda":
+        return False
+
+    name = str(layer.get("name", "")).strip().lower()
+    if name in {"last_frame", "skip1_last", "skip2_last"}:
+        return True
+
+    build_shape = layer.get("build_config", {}).get("input_shape")
+    return (
+        (name.endswith("_last") or "last" in name) and
+        isinstance(build_shape, list) and
+        len(build_shape) >= 3
+    )
 
 
 def determine_prediction_mode(raw_mode: str, stats_path: Path | None) -> str:
     if raw_mode != "auto":
         return raw_mode
-    return "delta" if stats_path else "standard"
-
-
-def load_prediction_stats(stats_path: Path | None):
-    import numpy as np
-
     if not stats_path:
-        raise ValueError("Delta prediction mode requires a stats .npz file.")
+        return "standard"
 
-    stats = np.load(stats_path)
-    required_keys = {"mu", "sigma", "delta_sigma"}
+    stats = np_load_file(stats_path)
+    stats_keys = set(stats.files)
+
+    if {"mu", "sigma", "delta_sigma"} <= stats_keys:
+        return "delta"
+
+    if {"mu", "sigma"} <= stats_keys:
+        return "normalized"
+
+    return "standard"
+
+
+def load_prediction_stats(stats_path: Path | None, prediction_mode: str):
+    if not stats_path:
+        raise ValueError(f"{prediction_mode.title()} prediction mode requires a stats .npz file.")
+
+    stats = np_load_file(stats_path)
+    required_keys = {"mu", "sigma"} if prediction_mode == "normalized" else {"mu", "sigma", "delta_sigma"}
     missing = sorted(required_keys - set(stats.files))
     if missing:
         raise KeyError(f"Stats file {stats_path} is missing required arrays: {', '.join(missing)}")
 
-    return {
+    stats_info = {
         "mu": stats["mu"],
         "sigma": stats["sigma"],
-        "delta_sigma": stats["delta_sigma"],
     }
+
+    if prediction_mode == "delta":
+        stats_info["delta_sigma"] = stats["delta_sigma"]
+
+    return stats_info
 
 
 def run_predictions(model, x_test, batch_size: int, prediction_mode: str, stats_info):
@@ -501,6 +774,13 @@ def run_predictions(model, x_test, batch_size: int, prediction_mode: str, stats_
 
     mu = stats_info["mu"]
     sigma = stats_info["sigma"]
+    mu_frame = squeeze_time_axis(mu)
+    sigma_frame = squeeze_time_axis(sigma)
+
+    if prediction_mode == "normalized":
+        normalized_predictions = model.predict((x_test - mu) / sigma, batch_size=batch_size, verbose=1)
+        return (squeeze_time_axis(normalized_predictions) * sigma_frame + mu_frame).astype(np.float32)
+
     delta_sigma = stats_info["delta_sigma"]
 
     predictions = []
@@ -517,13 +797,19 @@ def run_predictions(model, x_test, batch_size: int, prediction_mode: str, stats_
     return squeeze_time_axis(np.concatenate(predictions, axis=0))
 
 
+def np_load_file(path: Path):
+    import numpy as np
+
+    return np.load(path)
+
+
 def squeeze_time_axis(array):
     if array.ndim == 5 and array.shape[1] == 1:
         return array[:, 0]
     return array
 
 
-def calculate_metrics(y_true_flat, y_pred_flat, mean_absolute_error, mean_squared_error, r2_score):
+def calculate_micro_metrics(y_true_flat, y_pred_flat, mean_absolute_error, mean_squared_error, r2_score):
     import numpy as np
 
     mse = float(mean_squared_error(y_true_flat, y_pred_flat))
@@ -533,6 +819,8 @@ def calculate_metrics(y_true_flat, y_pred_flat, mean_absolute_error, mean_square
         "rmse": float(math.sqrt(mse)),
         "r2": None,
         "correlation": None,
+        "ssim": None,
+        "lpips": None,
     }
 
     if y_true_flat.size > 1 and not math.isclose(float(y_true_flat.var()), 0.0):
@@ -543,6 +831,161 @@ def calculate_metrics(y_true_flat, y_pred_flat, mean_absolute_error, mean_square
         metrics["correlation"] = float(correlation_matrix[0, 1])
 
     return metrics
+
+
+def initialize_macro_metric_context(lpips_mode: str):
+    import tensorflow as tf
+
+    context = {
+        "tf": tf,
+        "lpipsMode": lpips_mode,
+        "lpipsEnabled": False,
+        "lpipsModel": None,
+        "lpipsTorch": None,
+        "lpipsDevice": None,
+        "lpipsNote": None,
+    }
+
+    if lpips_mode == "off":
+        context["lpipsNote"] = "LPIPS disabled by --lpips-mode=off."
+        return context
+
+    try:
+        import torch
+        import lpips
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        lpips_model = lpips.LPIPS(net="alex").to(device)
+        lpips_model.eval()
+
+        for parameter in lpips_model.parameters():
+            parameter.requires_grad_(False)
+
+        context.update({
+            "lpipsEnabled": True,
+            "lpipsModel": lpips_model,
+            "lpipsTorch": torch,
+            "lpipsDevice": device,
+            "lpipsNote": f"LPIPS enabled (net=alex, device={device}).",
+        })
+        return context
+    except Exception as error:
+        if lpips_mode == "required":
+            raise RuntimeError(
+                "LPIPS metric was requested (--lpips-mode=required), but torch/lpips could not be loaded. "
+                "Install dependencies first, for example: pip install torch lpips"
+            ) from error
+
+        context["lpipsNote"] = (
+            "LPIPS unavailable (install torch+lpips to enable it automatically): "
+            f"{type(error).__name__}."
+        )
+        return context
+
+
+def calculate_macro_metrics(y_true_map, y_pred_map, macro_metric_context):
+    ssim_value = compute_ssim_score(y_true_map, y_pred_map, macro_metric_context["tf"])
+    lpips_value = compute_lpips_score(y_true_map, y_pred_map, macro_metric_context)
+    return {
+        "ssim": ssim_value,
+        "lpips": lpips_value,
+    }
+
+
+def new_macro_value_buckets():
+    return {
+        "ssim": [],
+        "lpips": [],
+    }
+
+
+def collect_macro_metric(metric_buckets, metric_values):
+    for key in metric_buckets.keys():
+        value = metric_values.get(key)
+        if isinstance(value, (int, float)) and math.isfinite(float(value)):
+            metric_buckets[key].append(float(value))
+
+
+def aggregate_macro_metrics(metric_buckets):
+    aggregated = {}
+    for key, values in metric_buckets.items():
+        aggregated[key] = float(sum(values) / len(values)) if values else None
+    return aggregated
+
+
+def merge_metric_sets(micro_metrics, macro_metrics):
+    merged = dict(micro_metrics)
+    merged["ssim"] = macro_metrics.get("ssim")
+    merged["lpips"] = macro_metrics.get("lpips")
+    return merged
+
+
+def compute_ssim_score(y_true_map, y_pred_map, tf_module):
+    import numpy as np
+
+    y_true_norm, y_pred_norm = normalize_pair_to_unit_range(y_true_map, y_pred_map)
+    y_true_tensor = tf_module.convert_to_tensor(y_true_norm[None, :, :, None], dtype=tf_module.float32)
+    y_pred_tensor = tf_module.convert_to_tensor(y_pred_norm[None, :, :, None], dtype=tf_module.float32)
+    score = tf_module.image.ssim(y_true_tensor, y_pred_tensor, max_val=1.0)
+    score_value = float(score.numpy()[0])
+    if not math.isfinite(score_value):
+        return None
+    return score_value
+
+
+def compute_lpips_score(y_true_map, y_pred_map, macro_metric_context):
+    import numpy as np
+
+    if not macro_metric_context.get("lpipsEnabled"):
+        return None
+
+    torch_module = macro_metric_context["lpipsTorch"]
+    lpips_model = macro_metric_context["lpipsModel"]
+    lpips_device = macro_metric_context["lpipsDevice"]
+
+    y_true_norm, y_pred_norm = normalize_pair_to_unit_range(y_true_map, y_pred_map)
+    y_true_lpips = (y_true_norm * 2.0) - 1.0
+    y_pred_lpips = (y_pred_norm * 2.0) - 1.0
+
+    y_true_rgb = np.repeat(y_true_lpips[None, :, :], repeats=3, axis=0)
+    y_pred_rgb = np.repeat(y_pred_lpips[None, :, :], repeats=3, axis=0)
+
+    y_true_tensor = torch_module.from_numpy(y_true_rgb).unsqueeze(0).to(lpips_device, dtype=torch_module.float32)
+    y_pred_tensor = torch_module.from_numpy(y_pred_rgb).unsqueeze(0).to(lpips_device, dtype=torch_module.float32)
+
+    try:
+        with torch_module.no_grad():
+            score = lpips_model(y_true_tensor, y_pred_tensor)
+        score_value = float(score.item())
+        if not math.isfinite(score_value):
+            return None
+        return score_value
+    except Exception as error:
+        macro_metric_context["lpipsEnabled"] = False
+        macro_metric_context["lpipsModel"] = None
+        macro_metric_context["lpipsNote"] = (
+            "LPIPS disabled due to runtime error: "
+            f"{type(error).__name__}."
+        )
+        return None
+
+
+def normalize_pair_to_unit_range(y_true_map, y_pred_map):
+    import numpy as np
+
+    y_true_array = np.asarray(y_true_map, dtype=np.float32)
+    y_pred_array = np.asarray(y_pred_map, dtype=np.float32)
+
+    shared_min = float(min(y_true_array.min(), y_pred_array.min()))
+    shared_max = float(max(y_true_array.max(), y_pred_array.max()))
+
+    if math.isclose(shared_min, shared_max):
+        return np.zeros_like(y_true_array), np.zeros_like(y_pred_array)
+
+    denominator = max(shared_max - shared_min, 1e-6)
+    y_true_norm = (y_true_array - shared_min) / denominator
+    y_pred_norm = (y_pred_array - shared_min) / denominator
+    return y_true_norm, y_pred_norm
 
 
 def get_value_range(*arrays) -> tuple[float, float]:

@@ -1,19 +1,54 @@
 {
-  "generatedAt": "2026-04-07T11:39:01.513751Z",
+  "generatedAt": "2026-04-16T13:20:47.375521Z",
   "runs": [
     {
-      "id": "convlstm-19",
-      "label": "19 Features",
-      "featureSet": "feature-19",
+      "id": "baseline-convlstm-33",
+      "label": "Baseline ConvLSTM",
+      "featureSet": "feature-33",
       "model": "convlstm",
-      "resultsPath": "/model-results/convlstm-19/results.json"
+      "resultsPath": "/model-results/baseline-convlstm-33/results.json"
     },
     {
       "id": "convlstm-33",
-      "label": "33 Features",
+      "label": "Simple ConvLSTM",
       "featureSet": "feature-33",
       "model": "convlstm",
       "resultsPath": "/model-results/convlstm-33/results.json"
+    },
+    {
+      "id": "interesting-convlstm-33",
+      "label": "Interesting ConvLSTM",
+      "featureSet": "feature-33",
+      "model": "convlstm",
+      "resultsPath": "/model-results/interesting-convlstm-33/results.json"
+    },
+    {
+      "id": "residual-convlstm-33",
+      "label": "Residual ConvLSTM",
+      "featureSet": "feature-33",
+      "model": "convlstm",
+      "resultsPath": "/model-results/residual-convlstm-33/results.json"
+    },
+    {
+      "id": "residual-swin-unet-33",
+      "label": "Residual Swin-UNet",
+      "featureSet": "feature-33",
+      "model": "swin-unet",
+      "resultsPath": "/model-results/residual-swin-unet-33/results.json"
+    },
+    {
+      "id": "residual-transformer-33",
+      "label": "Residual Transformer",
+      "featureSet": "feature-33",
+      "model": "transformer",
+      "resultsPath": "/model-results/residual-transformer-33/results.json"
+    },
+    {
+      "id": "residual-unet-33",
+      "label": "Residual U-Net",
+      "featureSet": "feature-33",
+      "model": "unet",
+      "resultsPath": "/model-results/residual-unet-33/results.json"
     }
   ]
 }

@@ -4,8 +4,8 @@ import SampleSummaryBanner from "@/components/SampleSummaryBanner";
 import HeatmapCanvas from "@/components/HeatmapCanvas";
 import MetricsPanel from "@/components/MetricsPanel";
 import { useResultDashboard } from "@/hooks/use-result-dashboard";
+import { ChevronDown } from "lucide-react";
 import {
-  calculateImprovement,
   formatMetric,
   formatModelName,
   getErrorImagePath,
@@ -31,18 +31,18 @@ export default function Index() {
     selectedChannel,
     selectedChannelLabel,
     selectedChannelMetrics,
-    selectedChannelBaselineMetrics,
     selectedChannelScales,
     imageCacheKey,
     featureSetOptions,
     modelOptions,
     hasSamples,
+    comparisonRows,
+    isLoadingComparisons,
   } = useResultDashboard();
-  const overallImprovement = calculateImprovement(
-    selectedSample?.metrics.mae,
-    selectedSample?.baselineMetrics?.mae,
-  );
+  const [isComparisonOpen, setIsComparisonOpen] = useState(true);
   const selectedModelLabel = formatModelName(bundle?.model ?? selectedRun?.model);
+  const selectedWeatherEvent =
+    featureSetOptions.find((option) => option.id === featureSet)?.label ?? "Weather Event";
 
   return (
     <div className="flex min-h-screen">
@@ -69,11 +69,8 @@ export default function Index() {
         <header className="border-b border-border bg-card px-6 py-4 flex items-center justify-between shrink-0">
           <div>
             <h1 className="text-lg font-semibold text-foreground tracking-tight">
-              Extreme Weather Prediction Vision
+              {selectedWeatherEvent} Feature Prediction
             </h1>
-            <p className="text-xs text-muted-foreground font-mono mt-0.5">
-              Debris Flow Analysis - Exported Forecast Dashboard
-            </p>
           </div>
           <div className="flex items-center gap-3">
             <span className="text-[10px] font-mono text-muted-foreground bg-muted px-2.5 py-1 rounded-full uppercase tracking-wider">
@@ -86,6 +83,83 @@ export default function Index() {
         </header>
 
         <div className="flex-1 p-6 flex flex-col gap-6">
+          <section>
+            <div className="rounded-lg border border-border bg-card">
+              <button
+                type="button"
+                onClick={() => setIsComparisonOpen((currentValue) => !currentValue)}
+                className="flex w-full items-center justify-between px-4 py-4 text-left"
+                aria-expanded={isComparisonOpen}
+                aria-controls="model-comparison-overview"
+              >
+                <h2 className="text-xs font-mono text-muted-foreground uppercase tracking-widest">
+                  Model Comparison Overview
+                </h2>
+                <ChevronDown
+                  className={`h-4 w-4 text-muted-foreground transition-transform ${
+                    isComparisonOpen ? "rotate-0" : "-rotate-90"
+                  }`}
+                />
+              </button>
+
+              <div
+                id="model-comparison-overview"
+                className={`${isComparisonOpen ? "block" : "hidden"} overflow-x-auto border-t border-border`}
+              >
+                <table className="min-w-full text-sm">
+                  <thead className="bg-muted/40 border-b border-border">
+                    <tr className="text-left text-xs uppercase tracking-wider text-muted-foreground">
+                      <th className="px-4 py-3">Model</th>
+                      <th className="px-4 py-3">MAE</th>
+                      <th className="px-4 py-3">RMSE</th>
+                      <th className="px-4 py-3">SSIM</th>
+                      <th className="px-4 py-3">LPIPS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {isLoadingComparisons ? (
+                      <tr>
+                        <td className="px-4 py-4 text-muted-foreground" colSpan={5}>
+                          Loading model comparison rows...
+                        </td>
+                      </tr>
+                    ) : comparisonRows.length === 0 ? (
+                      <tr>
+                        <td className="px-4 py-4 text-muted-foreground" colSpan={5}>
+                          No model comparison rows found for this feature set.
+                        </td>
+                      </tr>
+                    ) : (
+                      comparisonRows.map((row) => {
+                        return (
+                          <tr
+                            key={row.runId}
+                            className={`border-b border-border/60 ${
+                              row.runId === runId ? "bg-primary/5" : "bg-transparent"
+                            }`}
+                          >
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-foreground">
+                                {row.label || formatModelName(row.model)}
+                              </div>
+                              <div className="text-xs text-muted-foreground font-mono">
+                                {row.runId}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 font-mono">{formatMetric(row.overallMetrics?.mae)}</td>
+                            <td className="px-4 py-3 font-mono">{formatMetric(row.overallMetrics?.rmse)}</td>
+                            <td className="px-4 py-3 font-mono">{formatMetric(row.overallMetrics?.ssim)}</td>
+                            <td className="px-4 py-3 font-mono">{formatMetric(row.overallMetrics?.lpips)}</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
           <SampleSummaryBanner
             sample={selectedSample}
             runLabel={bundle?.label}
@@ -150,60 +224,30 @@ export default function Index() {
             <h2 className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-3">
               Prediction Error Analysis
             </h2>
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              <div className="lg:col-span-2 grid grid-cols-1 xl:grid-cols-2 gap-4">
-                <div className="bg-card rounded-lg border border-border p-4">
-                  <HeatmapCanvas
-                    src={
-                      selectedSample && selectedChannel
-                        ? getErrorImagePath(
-                            selectedSample,
-                            selectedChannel,
-                            bundle?.errorFilename ?? "absolute_error.png",
-                            imageCacheKey,
-                          )
-                        : undefined
-                    }
-                    label="Absolute Spatial Error (Prediction vs. Ground Truth)"
-                    alt={`${selectedSample?.label ?? "Sample"} ${selectedChannelLabel} absolute error`}
-                    emptyMessage="Export the absolute error heatmap to view this panel."
-                    scale={selectedChannelScales?.predictionError}
-                  />
-                </div>
-                <div className="bg-card rounded-lg border border-border p-4">
-                  <HeatmapCanvas
-                    src={
-                      selectedSample && selectedChannel
-                        ? getErrorImagePath(
-                            selectedSample,
-                            selectedChannel,
-                            bundle?.baselineErrorFilename ?? "baseline_error.png",
-                            imageCacheKey,
-                          )
-                        : undefined
-                    }
-                    label={`${bundle?.baselineLabel ?? "T-1 Persistence Baseline"} Error`}
-                    alt={`${selectedSample?.label ?? "Sample"} ${selectedChannelLabel} baseline absolute error`}
-                    emptyMessage="Export the baseline error heatmap to compare against T-1."
-                    scale={selectedChannelScales?.baselineError}
-                  />
-                  <p className="mt-3 text-[10px] font-mono text-muted-foreground">
-                    {overallImprovement
-                      ? overallImprovement.isBetter
-                        ? `Model MAE is lower than T-1 by ${formatMetric(overallImprovement.absolute)} (${overallImprovement.percent?.toFixed(1)}%).`
-                        : `Model MAE is higher than T-1 by ${formatMetric(Math.abs(overallImprovement.absolute))} (${Math.abs(overallImprovement.percent ?? 0).toFixed(1)}%).`
-                      : "Baseline comparison will appear after the bundle exports T-1 metrics."}
-                  </p>
-                </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-card rounded-lg border border-border p-4">
+                <HeatmapCanvas
+                  src={
+                    selectedSample && selectedChannel
+                      ? getErrorImagePath(
+                          selectedSample,
+                          selectedChannel,
+                          bundle?.errorFilename ?? "absolute_error.png",
+                          imageCacheKey,
+                        )
+                      : undefined
+                  }
+                  label="Absolute Spatial Error (Prediction vs. Ground Truth)"
+                  alt={`${selectedSample?.label ?? "Sample"} ${selectedChannelLabel} absolute error`}
+                  emptyMessage="Export the absolute error heatmap to view this panel."
+                  scale={selectedChannelScales?.predictionError}
+                />
               </div>
               <div className="bg-card rounded-lg border border-border p-4">
                 <MetricsPanel
                   overallMetrics={selectedSample?.metrics}
-                  baselineOverallMetrics={selectedSample?.baselineMetrics}
                   channelMetrics={selectedChannelMetrics}
-                  channelBaselineMetrics={selectedChannelBaselineMetrics}
                   channelLabel={selectedChannelLabel}
-                  baselineLabel={bundle?.baselineLabel}
                   footer={
                     bundle?.summary?.selectionRule
                       ? `${bundle.summary.selectionRule} Current sample MAE: ${formatMetric(selectedSample?.metrics.mae)}.`

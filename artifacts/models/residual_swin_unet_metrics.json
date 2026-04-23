@@ -1,0 +1,23 @@
+{
+  "run_key": "residual_swin_unet",
+  "dataset": "Debris 33",
+  "model": "Residual Swin-UNet",
+  "val_metrics": {
+    "mae": 0.16238650679588318,
+    "rmse": 0.25447522016804874,
+    "r2": 0.9789226055145264,
+    "ssim": 0.9611685348279548,
+    "psnr": 32.185053218494765,
+    "lpips": 0.1568587489788679
+  },
+  "test_metrics": {
+    "mae": 0.15025053918361664,
+    "rmse": 0.2278655088496713,
+    "r2": 0.9900561571121216,
+    "ssim": 0.97248038787841797,
+    "psnr": 31.914358139038086,
+    "lpips": 0.0971
+  },
+  "model_path": "/kaggle/working/residual_swin_unet.keras",
+  "stats_path": "/kaggle/working/residual_swin_unet_stats.npz"
+}
